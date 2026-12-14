@@ -763,8 +763,13 @@ def run_ui_server(host: str = UI_HOST, port: int = UI_DEFAULT_PORT, *, open_brow
     server = ThreadingHTTPServer((host, actual_port), _make_handler(manager))
     url = f"http://{host}:{actual_port}/"
     logging.info("可视化控制面板已启动: %s", url)
+    daemon_running, daemon_pid = get_background_daemon_status()
     print(f"YNU 电费监测面板已启动：{url}")
-    print("保持此窗口运行即可使用界面与定时任务；按 Ctrl+C 退出。")
+    if daemon_running:
+        print(f"独立后台静默监测运行中 (PID {daemon_pid})：关闭此窗口仅停止网页面板，定时查询会继续在后台运行。")
+    else:
+        print("关闭此窗口将停止网页面板；在界面中开启自动查询后，会自动拉起独立的后台静默监测进程。")
+    print("按 Ctrl+C 可退出网页面板。")
 
     if open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
