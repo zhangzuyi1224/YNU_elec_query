@@ -33,8 +33,9 @@ class OcrEngine:
             self._backend = ("tesseract", pytesseract)
             return
         except Exception as exc:
-            raise RuntimeError(
-                "未找到可用 OCR 后端，请安装 ddddocr 或 pytesseract。"
+            raise ModuleNotFoundError(
+                "未找到可用 OCR 后端，请安装 ddddocr 或 pytesseract。",
+                name="ddddocr",
             ) from exc
 
     def solve_captcha(self, image_bytes: bytes) -> str:

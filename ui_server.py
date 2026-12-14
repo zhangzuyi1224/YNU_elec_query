@@ -7,6 +7,7 @@ import logging
 import mimetypes
 import re
 import socket
+import sys
 import threading
 import time
 import webbrowser
@@ -16,6 +17,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+
+from bootstrap import DependencyInstallError, ensure_dependencies
+
+if __name__ == "__main__":
+    try:
+        ensure_dependencies(silent=False)
+    except DependencyInstallError as _dep_exc:
+        print(f"依赖自动安装失败: {_dep_exc}", file=sys.stderr)
+        raise SystemExit(7)
 
 from config import (
     APP_CONFIG_FILE,
@@ -811,6 +821,8 @@ def _make_handler(manager: AppStateManager):
                 self._send_json({"ok": False, "error": "未知接口"}, status=HTTPStatus.NOT_FOUND)
             except (CredentialFormatError, EmailNotifyError) as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+            except DependencyInstallError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
             except (AccountAuthError, CaptchaError, LoginError, QueryError) as exc:
                 self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_GATEWAY)
             except Exception as exc:

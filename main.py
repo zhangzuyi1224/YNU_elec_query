@@ -16,6 +16,17 @@ import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from bootstrap import DependencyInstallError, ensure_dependencies
+
+if __name__ == "__main__":
+    _is_silent_cli = any(arg.strip().lower() == "--silent" for arg in sys.argv[1:])
+    try:
+        ensure_dependencies(silent=_is_silent_cli)
+    except DependencyInstallError as _dep_exc:
+        if not _is_silent_cli:
+            print(f"依赖自动安装失败: {_dep_exc}", file=sys.stderr)
+        raise SystemExit(7)
+
 from config import (
     APP_CONFIG_FILE,
     DAEMON_PID_FILE,
@@ -179,19 +190,25 @@ def _configure_auto_query(app_cfg: AppConfig) -> AppConfig:
     return app_cfg
 
 
-def query_once(app_cfg: AppConfig, *, print_output: bool = True) -> ElectricResult:
-    session = build_session()
-    ocr_engine = OcrEngine()
+def query_once(app_cfg: AppConfig, *, print_output: bool = True, _retried_deps: bool = False) -> ElectricResult:
+    try:
+        session = build_session()
+        ocr_engine = OcrEngine()
 
-    login_meta = login(session, app_cfg.credentials, ocr_engine)
-    logging.debug("login_meta keys: %s", list(login_meta.keys()))
+        login_meta = login(session, app_cfg.credentials, ocr_engine)
+        logging.debug("login_meta keys: %s", list(login_meta.keys()))
 
-    result = query_electric(session, app_cfg.target)
-    json_payload = result_to_json_dict(result)
-    logging.info("QUERY_RESULT %s", json.dumps(json_payload, ensure_ascii=False))
-    if print_output and not SILENT_MODE:
-        print(result_to_pretty_text(result))
-    return result
+        result = query_electric(session, app_cfg.target)
+        json_payload = result_to_json_dict(result)
+        logging.info("QUERY_RESULT %s", json.dumps(json_payload, ensure_ascii=False))
+        if print_output and not SILENT_MODE:
+            print(result_to_pretty_text(result))
+        return result
+    except ModuleNotFoundError as exc:
+        if _retried_deps:
+            raise
+        ensure_dependencies(missing_trigger=exc.name or "ddddocr", silent=SILENT_MODE)
+        return query_once(app_cfg, print_output=print_output, _retried_deps=True)
 
 
 _query_once = query_once
@@ -581,6 +598,8 @@ def _run_scheduled_mode(app_cfg: AppConfig) -> int:
             result = query_once(app_cfg)
             threshold = app_cfg.auto_query.warning_threshold if app_cfg.auto_query else None
             check_threshold_and_alert(result, threshold, email_cfg=app_cfg.email)
+        except DependencyInstallError as exc:
+            logging.error("自动安装缺失依赖失败，已停止本次定时查询: %s", exc)
         except (AccountAuthError, CaptchaError, LoginError, QueryError) as exc:
             logging.error("自动查询失败: %s", exc)
         except Exception:
@@ -650,6 +669,17 @@ def main() -> int:
     except LoginError as exc:
         print(f"登录失败: {exc}", file=sys.stderr)
         return 5
+    except DependencyInstallError as exc:
+        print(f"依赖自动安装失败: {exc}", file=sys.stderr)
+        return 7
+    except ModuleNotFoundError as exc:
+        try:
+            ensure_dependencies(missing_trigger=exc.name, silent=SILENT_MODE)
+            print("已自动补装缺失依赖，请重新运行程序。", file=sys.stderr)
+            return 0
+        except DependencyInstallError as dep_exc:
+            print(f"依赖自动安装失败: {dep_exc}", file=sys.stderr)
+            return 7
     except QueryError as exc:
         print(f"电费查询失败: {exc}", file=sys.stderr)
         return 6

@@ -8,6 +8,7 @@ query_config.json
 query.log
 .alert_state.json
 .daemon.pid
+.deps_bootstrapped.json
 
 # Optional env files
 .env
