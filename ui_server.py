@@ -161,7 +161,7 @@ class AppStateManager:
         self._session_lock = threading.Lock()
         self._cached_session = None
         self._cached_session_ts: float = 0.0
-        self._cached_session_user: str = ""
+        self._cached_session_key: tuple[str, str] = ("", "")
 
         self._stop_event = threading.Event()
         self._wakeup_event = threading.Event()
@@ -181,13 +181,83 @@ class AppStateManager:
     def notify_config_changed(self) -> None:
         self._wakeup_event.set()
 
+    def _load_partial_fallback(self) -> AppConfig:
+        base = _default_config_fallback()
+        try:
+            raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+        except Exception:
+            return base
+        if not isinstance(raw, dict):
+            return base
+
+        acc = raw.get("account") if isinstance(raw.get("account"), dict) else {}
+        q = raw.get("query") if isinstance(raw.get("query"), dict) else {}
+        auto = raw.get("autoQuery") if isinstance(raw.get("autoQuery"), dict) else {}
+        em = raw.get("email") if isinstance(raw.get("email"), dict) else {}
+
+        base.credentials = Credentials(
+            username=str(acc.get("name", "")).strip(),
+            password=str(acc.get("password", "")).strip(),
+        )
+        base.target = DormQueryTarget(
+            elcsys_id=str(q.get("elcsysId") or base.target.elcsys_id).strip(),
+            campus_name=str(q.get("campusName") or base.target.campus_name).strip(),
+            district_keyword=str(q.get("districtKeyword") or base.target.district_keyword).strip(),
+            building_keyword=str(q.get("buildingKeyword") or base.target.building_keyword).strip(),
+            floor_name=str(q.get("floorName") or base.target.floor_name).strip(),
+            room_name=str(q.get("roomName") or base.target.room_name).strip(),
+            display_building=str(q.get("displayBuilding") or base.target.display_building).strip(),
+            display_sub_building=str(q.get("displaySubBuilding") or base.target.display_sub_building).strip(),
+        )
+        if auto:
+            raw_times = auto.get("times") if isinstance(auto.get("times"), list) else []
+            times = [str(t).strip() for t in raw_times if str(t).strip()]
+            raw_th = auto.get("warningThreshold")
+            try:
+                th = float(raw_th) if raw_th not in (None, "") else None
+            except (TypeError, ValueError):
+                th = 20.0
+            base.auto_query = AutoQueryConfig(
+                enabled=bool(auto.get("enabled", False)),
+                times=times,
+                warning_threshold=th,
+            )
+        if em:
+            raw_rec = em.get("recipients")
+            if isinstance(raw_rec, list):
+                recs = [str(r).strip() for r in raw_rec if str(r).strip()]
+            elif isinstance(raw_rec, str):
+                recs = [r.strip() for r in re.split(r"[,;\n\r\s]+", raw_rec) if r.strip()]
+            else:
+                recs = []
+            try:
+                port = int(em.get("smtpPort", 465))
+            except (TypeError, ValueError):
+                port = 465
+            try:
+                cd = int(em.get("cooldownMinutes", 360))
+            except (TypeError, ValueError):
+                cd = 360
+            base.email = EmailConfig(
+                enabled=bool(em.get("enabled", False)),
+                smtp_host=str(em.get("smtpHost", "smtp.qq.com")).strip(),
+                smtp_port=port,
+                use_ssl=bool(em.get("useSsl", port == 465)),
+                sender=str(em.get("sender", "")).strip(),
+                auth_code=str(em.get("authCode", "")).strip(),
+                recipients=recs,
+                notify_on_every_query=bool(em.get("notifyOnEveryQuery", False)),
+                cooldown_minutes=max(0, cd),
+            )
+        return base
+
     def _safe_load_config(self) -> tuple[AppConfig, bool, str | None]:
         if not self.config_path.exists():
             return _default_config_fallback(), False, None
         try:
             return load_app_config(self.config_path), True, None
         except CredentialFormatError as exc:
-            return _default_config_fallback(), True, str(exc)
+            return self._load_partial_fallback(), True, str(exc)
 
     def ensure_daemon_synced(self) -> None:
         cfg, exists, err = self._safe_load_config()
@@ -312,6 +382,8 @@ class AppStateManager:
 
         self._querying = True
         try:
+            if not self.config_path.exists():
+                raise CredentialFormatError("尚未保存账号与宿舍配置，请先在「宿舍与定时」中填写并保存")
             cfg = load_app_config(self.config_path)
             result = query_once(cfg, print_output=False)
             threshold = cfg.auto_query.warning_threshold if cfg.auto_query else None
@@ -422,7 +494,7 @@ class AppStateManager:
             set_windows_autostart_for_auto_query(bool(payload["autostart"]))
 
         with self._session_lock:
-            if username != self._cached_session_user or raw_password:
+            if (username, password) != self._cached_session_key:
                 self._cached_session = None
 
         if enabled and times:
@@ -546,7 +618,15 @@ class AppStateManager:
         return f"测试邮件已发送至 {', '.join(email_cfg.recipients or [])}"
 
     def fetch_dorm_options(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
-        cfg = load_app_config(self.config_path)
+        old_cfg, _, _ = self._safe_load_config()
+        username = str(payload.get("username", "")).strip() or old_cfg.credentials.username
+        password = str(payload.get("password", "")).strip() or old_cfg.credentials.password
+        elcsys_id = str(payload.get("elcsysId", "")).strip() or old_cfg.target.elcsys_id or "6"
+
+        if not username or not password:
+            raise CredentialFormatError("请先在下方填写一卡通学号和密码，再点击「在线读取宿舍列表」")
+
+        creds = Credentials(username=username, password=password)
         level = str(payload.get("level", "")).strip()
         area_id = str(payload.get("areaId", "")).strip()
         district_id = str(payload.get("districtId", "")).strip()
@@ -558,20 +638,20 @@ class AppStateManager:
             need_login = (
                 self._cached_session is None
                 or (now - self._cached_session_ts) > 240
-                or self._cached_session_user != cfg.credentials.username
+                or self._cached_session_key != (username, password)
             )
             if need_login:
                 session = build_session()
                 ocr_engine = OcrEngine()
-                login(session, cfg.credentials, ocr_engine)
+                login(session, creds, ocr_engine)
                 self._cached_session = session
                 self._cached_session_ts = now
-                self._cached_session_user = cfg.credentials.username
+                self._cached_session_key = (username, password)
 
             try:
                 return query_dorm_options(
                     self._cached_session,
-                    cfg.target.elcsys_id,
+                    elcsys_id,
                     level,
                     area_id=area_id,
                     district_id=district_id,
@@ -582,13 +662,13 @@ class AppStateManager:
                 # 会话可能已过期，重新登录后重试一次
                 session = build_session()
                 ocr_engine = OcrEngine()
-                login(session, cfg.credentials, ocr_engine)
+                login(session, creds, ocr_engine)
                 self._cached_session = session
                 self._cached_session_ts = time.time()
-                self._cached_session_user = cfg.credentials.username
+                self._cached_session_key = (username, password)
                 return query_dorm_options(
                     self._cached_session,
-                    cfg.target.elcsys_id,
+                    elcsys_id,
                     level,
                     area_id=area_id,
                     district_id=district_id,

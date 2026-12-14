@@ -17,12 +17,19 @@
     formsInitialized: false,
     cachedLogs: [],
     dormDirty: false,
+    emailDirty: false,
     timeInputTouched: false,
   };
 
   function setDormDirty(dirty) {
     state.dormDirty = dirty;
     const hint = $("#dorm-dirty-hint");
+    if (hint) hint.hidden = !dirty;
+  }
+
+  function setEmailDirty(dirty) {
+    state.emailDirty = dirty;
+    const hint = $("#email-dirty-hint");
     if (hint) hint.hidden = !dirty;
   }
 
@@ -449,6 +456,7 @@
           $("#in-smtp-host").value = preset.smtpHost || "";
           $("#in-smtp-port").value = String(preset.smtpPort || 465);
           $("#in-smtp-ssl").checked = Boolean(preset.useSsl);
+          setEmailDirty(true);
         }
         $("#smtp-guide-text").textContent = SMTP_GUIDES[key] || SMTP_GUIDES.custom;
         renderSmtpPresets(presets);
@@ -457,13 +465,12 @@
     $("#smtp-guide-text").textContent = SMTP_GUIDES[state.activePreset] || SMTP_GUIDES.custom;
   }
 
-  // ---- Populate Forms (once or after save) ----
-  function populateForms(data) {
-    const { config, autostart, smtpPresets } = data;
+  // ---- Populate Forms (split so saving one tab never overwrites unsaved edits in another) ----
+  function populateDormForm(data) {
+    const { config } = data;
     const acc = config.account || {};
     const q = config.query || {};
     const auto = config.autoQuery || {};
-    const em = config.email || {};
 
     $("#in-username").value = acc.name || "";
     $("#in-password").value = "";
@@ -482,6 +489,11 @@
     state.times = [...(auto.times || [])];
     renderTimeTags();
     $("#in-threshold").value = auto.warningThreshold ?? "";
+  }
+
+  function populateEmailForm(data) {
+    const { config, smtpPresets } = data;
+    const em = config.email || {};
 
     $("#in-email-enabled").checked = Boolean(em.enabled);
     $("#in-smtp-host").value = em.smtpHost || "smtp.qq.com";
@@ -496,6 +508,11 @@
 
     state.activePreset = detectPresetKey(em.smtpHost, smtpPresets);
     renderSmtpPresets(smtpPresets);
+  }
+
+  function populateForms(data) {
+    populateDormForm(data);
+    populateEmailForm(data);
     state.formsInitialized = true;
   }
 
@@ -685,7 +702,13 @@
     try {
       const res = await apiRequest("/api/dorm/options", {
         method: "POST",
-        body: JSON.stringify({ level, ...params }),
+        body: JSON.stringify({
+          level,
+          username: $("#in-username").value.trim(),
+          password: $("#in-password").value.trim(),
+          elcsysId: $("#in-elcsys").value.trim() || "6",
+          ...params,
+        }),
       });
       fillSelect(targetSel, res.options || [], placeholder);
       status.textContent = `已加载 ${(res.options || []).length} 项`;
@@ -760,17 +783,23 @@
     $("#in-room").value = roomName;
     $("#in-display-building").value = distName;
     $("#in-display-sub").value = buiName;
+    setDormDirty(true);
     showToast(`已填入 ${areaName} ${buiName} ${floorName} ${roomName}，记得点击保存`, "ok");
   });
 
   // ---- Mark dorm form dirty on edits & daemon toggle ----
   $("#form-dorm").addEventListener("input", (e) => {
-    if (e.target && e.target.id !== "in-new-time") {
+    if (e.target && e.target.id !== "in-new-time" && e.target.id !== "in-auto-enabled") {
       setDormDirty(true);
     }
   });
   $("#form-dorm").addEventListener("change", (e) => {
-    if (e.target && e.target.id !== "in-new-time") {
+    if (
+      e.target &&
+      e.target.id !== "in-new-time" &&
+      e.target.id !== "in-auto-enabled" &&
+      !e.target.id.startsWith("sel-")
+    ) {
       setDormDirty(true);
     }
   });
@@ -788,6 +817,9 @@
         body: JSON.stringify({ enabled: nextEnabled }),
       });
       renderOverview(res.state);
+      if (res.state && res.state.config && res.state.config.autoQuery) {
+        $("#in-auto-enabled").checked = Boolean(res.state.config.autoQuery.enabled);
+      }
       showToast(res.message, "ok");
     } catch (err) {
       showToast(err.message, "error");
@@ -817,15 +849,14 @@
   });
 
   window.addEventListener("beforeunload", (e) => {
-    if (state.dormDirty) {
+    if (state.dormDirty || state.emailDirty) {
       e.preventDefault();
       e.returnValue = "";
     }
   });
 
   // ---- Save Dorm & Schedule ----
-  $("#form-dorm").addEventListener("submit", async (e) => {
-    e.preventDefault();
+  async function persistDormConfig(customSuccessMsg) {
     // 如果用户在时间框里挑了新时间但忘了点“添加时间点”，保存时自动一并加入
     if (state.timeInputTouched) {
       const pendingTime = ($("#in-new-time").value || "").trim();
@@ -864,14 +895,32 @@
         method: "POST",
         body: JSON.stringify(payload),
       });
-      state.formsInitialized = false;
+      populateDormForm(res.state);
       setDormDirty(false);
       renderOverview(res.state);
-      showToast(res.message || "宿舍与定时配置已保存", "ok");
+      showToast(customSuccessMsg || res.message || "宿舍与定时配置已保存", "ok");
+      return true;
     } catch (err) {
       showToast(err.message, "error");
+      return false;
     } finally {
       btn.disabled = false;
+    }
+  }
+
+  $("#form-dorm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await persistDormConfig();
+  });
+
+  // 切换“启用每日自动查询”开关时自动保存，刷新不丢失
+  $("#in-auto-enabled").addEventListener("change", async () => {
+    const enabled = $("#in-auto-enabled").checked;
+    const ok = await persistDormConfig(
+      enabled ? "已开启每日自动查询并启动后台监测" : "已关闭每日自动查询"
+    );
+    if (!ok) {
+      $("#in-auto-enabled").checked = !enabled;
     }
   });
 
@@ -890,8 +939,7 @@
     };
   }
 
-  $("#form-email").addEventListener("submit", async (e) => {
-    e.preventDefault();
+  async function persistEmailConfig(customSuccessMsg) {
     const btn = $("#btn-save-email");
     btn.disabled = true;
     try {
@@ -899,15 +947,57 @@
         method: "POST",
         body: JSON.stringify(collectEmailPayload()),
       });
-      state.formsInitialized = false;
+      populateEmailForm(res.state);
+      setEmailDirty(false);
       renderOverview(res.state);
-      showToast(res.message || "邮件提醒配置已保存", "ok");
+      showToast(customSuccessMsg || res.message || "邮件提醒配置已保存", "ok");
+      return true;
     } catch (err) {
       showToast(err.message, "error");
+      return false;
     } finally {
       btn.disabled = false;
     }
+  }
+
+  $("#form-email").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await persistEmailConfig();
   });
+
+  // 切换“启用邮件提醒”或“每次查询都发送电量简报”开关时立即保存，避免刷新丢失
+  $("#in-email-enabled").addEventListener("change", async () => {
+    const enabled = $("#in-email-enabled").checked;
+    const hasSender = Boolean($("#in-email-sender").value.trim());
+    const hasRec = Boolean($("#in-email-recipients").value.trim());
+    const hasAuth =
+      Boolean($("#in-email-auth").value.trim()) ||
+      Boolean(state.data && state.data.config && state.data.config.email && state.data.config.email.hasAuthCode);
+    const msg = enabled
+      ? hasSender && hasRec && hasAuth
+        ? "已开启并保存邮件提醒"
+        : "已开启邮件提醒（请继续完善发件邮箱、授权码和收件人并保存）"
+      : "已关闭并保存邮件提醒";
+    const ok = await persistEmailConfig(msg);
+    if (!ok) {
+      $("#in-email-enabled").checked = !enabled;
+    }
+  });
+
+  $("#in-email-every").addEventListener("change", async () => {
+    const every = $("#in-email-every").checked;
+    const ok = await persistEmailConfig(every ? "已开启每次查询发送简报" : "已切换为仅低于阈值时发邮件");
+    if (!ok) {
+      $("#in-email-every").checked = !every;
+    }
+  });
+
+  $("#form-email").addEventListener("input", (e) => {
+    if (e.target && e.target.id !== "in-email-enabled" && e.target.id !== "in-email-every") {
+      setEmailDirty(true);
+    }
+  });
+  $("#in-smtp-ssl").addEventListener("change", () => setEmailDirty(true));
 
   $("#btn-test-email").addEventListener("click", async () => {
     const btn = $("#btn-test-email");

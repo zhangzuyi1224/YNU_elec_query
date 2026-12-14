@@ -69,6 +69,9 @@ def _looks_logged_in(resp: requests.Response) -> bool:
     if "j_username" in page or "imageCodeName" in page:
         return False
 
+    if "expired" in final_url.lower():
+        return False
+
     if "/epay/person/index" in final_url and "login" in page.lower():
         return False
 

@@ -545,6 +545,11 @@ def _run_scheduled_mode(app_cfg: AppConfig) -> int:
     if not app_cfg.auto_query.times:
         raise CredentialFormatError("自动查询已开启，但未配置时间点")
 
+    running, existing_pid = get_background_daemon_status()
+    if running and existing_pid is not None and existing_pid != os.getpid():
+        logging.info("检测到已有后台监测进程在运行 (PID %s)，当前重复实例 (PID %s) 自动退出", existing_pid, os.getpid())
+        return 0
+
     _register_daemon_pid()
     logging.info("后台定时监测已启动 (PID %s)，时间点: %s", os.getpid(), ", ".join(app_cfg.auto_query.times))
     logging.info("告警阈值: %s", app_cfg.auto_query.warning_threshold)
