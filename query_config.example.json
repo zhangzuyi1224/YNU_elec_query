@@ -12,5 +12,26 @@
     "roomName": "A101",
     "displayBuilding": "梓苑一栋",
     "displaySubBuilding": "梓1A栋"
+  },
+  "autoQuery": {
+    "enabled": false,
+    "times": [
+      "08:00",
+      "20:00"
+    ],
+    "warningThreshold": 20
+  },
+  "email": {
+    "enabled": false,
+    "smtpHost": "smtp.qq.com",
+    "smtpPort": 465,
+    "useSsl": true,
+    "sender": "your_email@qq.com",
+    "authCode": "your_smtp_auth_code",
+    "recipients": [
+      "your_email@qq.com"
+    ],
+    "notifyOnEveryQuery": false,
+    "cooldownMinutes": 360
   }
 }

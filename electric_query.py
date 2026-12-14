@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime
 from typing import Any
 
 import requests
@@ -47,27 +48,79 @@ def _post_json(session: requests.Session, url: str, data: dict[str, str], header
     return resp.json()
 
 
+def fetch_electric_csrf_headers(session: requests.Session, elcsys_id: str) -> dict[str, str]:
+    page_resp = session.get(
+        ELECTRIC_QUERY_URL,
+        params={FIELD_ELCSYS_ID: elcsys_id},
+        timeout=REQUEST_TIMEOUT,
+    )
+    page_resp.raise_for_status()
+    page_text = page_resp.text or ""
+    if "j_username" in page_text and "/epay/person/index" in page_text:
+        raise QueryError("会话可能未登录或已失效，请稍后重试")
+
+    csrf = _extract_csrf_token(page_text)
+    return {
+        "X-CSRF-TOKEN": csrf,
+        "X-Requested-With": "XMLHttpRequest",
+        "Accept": "application/json, text/javascript, */*; q=0.01",
+    }
+
+
+def query_dorm_options(
+    session: requests.Session,
+    elcsys_id: str,
+    level: str,
+    area_id: str = "",
+    district_id: str = "",
+    build_id: str = "",
+    floor_id: str = "",
+) -> list[dict[str, Any]]:
+    """按层级在线获取校区/区域/楼栋/楼层/房间候选项，供 UI 下拉选择。"""
+    try:
+        headers = fetch_electric_csrf_headers(session, elcsys_id)
+        if level == "areas":
+            data = _post_json(session, ELECTRIC_AREA_API, {"sysid": elcsys_id}, headers)
+            return [{"id": str(i.get("areaId", "")), "name": str(i.get("areaName", ""))} for i in data.get("areas", [])]
+        if level == "districts":
+            data = _post_json(session, ELECTRIC_DISTRICT_API, {"sysid": elcsys_id, "area": area_id}, headers)
+            return [{"id": str(i.get("districtId", "")), "name": str(i.get("districtName", ""))} for i in data.get("districts", [])]
+        if level == "buildings":
+            data = _post_json(
+                session,
+                ELECTRIC_BUILDING_API,
+                {"sysid": elcsys_id, "area": area_id, "district": district_id},
+                headers,
+            )
+            return [{"id": str(i.get("buiId", "")), "name": str(i.get("buiName", ""))} for i in data.get("buils", [])]
+        if level == "floors":
+            data = _post_json(
+                session,
+                ELECTRIC_FLOOR_API,
+                {"sysid": elcsys_id, "area": area_id, "district": district_id, "build": build_id},
+                headers,
+            )
+            return [{"id": str(i.get("floorId", "")), "name": str(i.get("floorName", ""))} for i in data.get("floors", [])]
+        if level == "rooms":
+            data = _post_json(
+                session,
+                ELECTRIC_ROOM_API,
+                {"sysid": elcsys_id, "area": area_id, "district": district_id, "build": build_id, "floor": floor_id},
+                headers,
+            )
+            return [{"id": str(i.get("roomId", "")), "name": str(i.get("roomName", ""))} for i in data.get("rooms", [])]
+        raise QueryError(f"不支持的层级参数: {level}")
+    except (requests.RequestException, ValueError, ParseError, QueryError) as exc:
+        logging.debug("query_dorm_options failed", exc_info=True)
+        raise QueryError(f"获取宿舍列表失败: {exc}") from exc
+
+
 def query_electric(session: requests.Session, target: DormQueryTarget) -> ElectricResult:
     try:
         # 第一步：打开页面拿 CSRF，并传入已知 CACHE room id 以保持与页面流程一致。
-        page_resp = session.get(
-            ELECTRIC_QUERY_URL,
-            params={FIELD_ELCSYS_ID: target.elcsys_id},
-            timeout=REQUEST_TIMEOUT,
-        )
-        page_resp.raise_for_status()
-        page_text = page_resp.text or ""
-        if "j_username" in page_text and "/epay/person/index" in page_text:
-            raise QueryError("会话可能未登录或已失效")
+        ajax_headers = fetch_electric_csrf_headers(session, target.elcsys_id)
 
-        csrf = _extract_csrf_token(page_text)
-        ajax_headers = {
-            "X-CSRF-TOKEN": csrf,
-            "X-Requested-With": "XMLHttpRequest",
-            "Accept": "application/json, text/javascript, */*; q=0.01",
-        }
-
-        # 第二步：按校区->区域->楼栋->楼层->房间逐级定位 B202 的 roomNo。
+        # 第二步：按校区->区域->楼栋->楼层->房间逐级定位 roomNo。
         area_data = _post_json(session, ELECTRIC_AREA_API, {"sysid": target.elcsys_id}, ajax_headers)
         area = _pick_by_name(area_data.get("areas", []), "areaName", target.campus_name)
         area_id = str(area.get("areaId"))
@@ -144,7 +197,7 @@ def query_electric(session: requests.Session, target: DormQueryTarget) -> Electr
             room_id=room_no,
             value=str(value),
             unit="度",
-            update_time=None,
+            update_time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             raw={
                 "queryPath": {
                     "area": area,

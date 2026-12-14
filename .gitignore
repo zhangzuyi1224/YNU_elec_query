@@ -6,6 +6,8 @@ __pycache__/
 password.txt
 query_config.json
 query.log
+.alert_state.json
+.daemon.pid
 
 # Optional env files
 .env

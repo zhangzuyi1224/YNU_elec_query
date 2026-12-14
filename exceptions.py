@@ -23,3 +23,7 @@ class ParseError(RuntimeError):
 
 class QueryError(RuntimeError):
     """电费查询失败。"""
+
+
+class EmailNotifyError(RuntimeError):
+    """邮件提醒发送失败。"""

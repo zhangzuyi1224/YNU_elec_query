@@ -23,14 +23,30 @@ FIELD_CAPTCHA = "imageCodeName"
 FIELD_CSRF = "_csrf"
 FIELD_ELCSYS_ID = "elcsysid"
 
-APP_CONFIG_FILE = Path("query_config.json")
-LOG_FILE = Path("query.log")
+BASE_DIR = Path(__file__).resolve().parent
+
+APP_CONFIG_FILE = BASE_DIR / "query_config.json"
+LOG_FILE = BASE_DIR / "query.log"
+ALERT_STATE_FILE = BASE_DIR / ".alert_state.json"
+DAEMON_PID_FILE = BASE_DIR / ".daemon.pid"
+
+UI_HOST = "127.0.0.1"
+UI_DEFAULT_PORT = 18765
 
 REQUEST_TIMEOUT = 15
-LOGIN_MAX_ATTEMPTS = 5
+LOGIN_MAX_ATTEMPTS = 3
 NETWORK_RETRY_TOTAL = 3
 
 # 通过页面源码可确认的验证码路径前缀
 CAPTCHA_SRC_HINT = "/epay/codeimage"
 
 DEBUG_LOG_HTTP = True
+
+SMTP_PRESETS: dict[str, dict[str, object]] = {
+    "qq": {"label": "QQ 邮箱", "smtpHost": "smtp.qq.com", "smtpPort": 465, "useSsl": True},
+    "163": {"label": "网易 163 邮箱", "smtpHost": "smtp.163.com", "smtpPort": 465, "useSsl": True},
+    "126": {"label": "网易 126 邮箱", "smtpHost": "smtp.126.com", "smtpPort": 465, "useSsl": True},
+    "gmail": {"label": "Gmail", "smtpHost": "smtp.gmail.com", "smtpPort": 465, "useSsl": True},
+    "outlook": {"label": "Outlook / Hotmail", "smtpHost": "smtp.office365.com", "smtpPort": 587, "useSsl": False},
+    "custom": {"label": "自定义 SMTP", "smtpHost": "", "smtpPort": 465, "useSsl": True},
+}

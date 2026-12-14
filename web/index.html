@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>云南大学电费监测</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-block">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="app-title">云南大学电费监测</h1>
+          <p class="app-subtitle" id="header-room-path">正在读取配置...</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="live-status" id="scheduler-pill">
+          <span class="status-dot" id="scheduler-dot"></span>
+          <span id="scheduler-text">加载状态中</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-autostart" id="btn-autostart-service" title="设置查询服务开机自动启动">
+          <span id="autostart-btn-label">设置查询服务自启</span>
+        </button>
+        <button type="button" class="btn btn-primary" id="btn-query-now">
+          <span class="btn-spinner" id="query-spinner" hidden></span>
+          <span id="query-btn-label">立即查询电费</span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="tab-bar" role="tablist" aria-label="功能分区">
+      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="overview">概览与趋势</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="dorm">宿舍与定时</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="email">邮件提醒</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="logs">运行日志</button>
+    </nav>
+
+    <div class="banner-alert" id="config-banner" hidden></div>
+
+    <!-- Tab 1: Overview & Trends -->
+    <main class="tab-panel is-active" id="panel-overview" role="tabpanel">
+      <section class="instrument-stage">
+        <div class="meter-panel">
+          <div class="panel-head">
+            <h2>当前电量表盘</h2>
+            <span class="state-chip" id="meter-status-chip">等待查询</span>
+          </div>
+
+          <div class="gauge-wrap">
+            <svg class="gauge-svg" viewBox="0 0 280 215" role="img" aria-label="剩余电量仪表盘">
+              <defs>
+                <linearGradient id="gaugeHealthy" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#0F766E"/>
+                  <stop offset="100%" stop-color="#14B8A6"/>
+                </linearGradient>
+                <linearGradient id="gaugeWarn" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#C2410C"/>
+                  <stop offset="100%" stop-color="#F97316"/>
+                </linearGradient>
+              </defs>
+              <!-- Graduation ticks rendered by JS -->
+              <g id="gauge-ticks" class="gauge-ticks"></g>
+              <!-- Background arc -->
+              <path id="gauge-track" class="gauge-track" fill="none" stroke-width="16" stroke-linecap="round"/>
+              <!-- Active arc -->
+              <path id="gauge-fill" class="gauge-fill" fill="none" stroke-width="16" stroke-linecap="round"/>
+              <!-- Threshold marker -->
+              <g id="gauge-threshold-marker"></g>
+            </svg>
+
+            <div class="gauge-center">
+              <div class="gauge-reading">
+                <span id="meter-value">--</span>
+                <span class="gauge-unit" id="meter-unit">度</span>
+              </div>
+              <p class="gauge-delta" id="meter-delta">点击右上角按钮获取实时数据</p>
+            </div>
+          </div>
+
+          <div class="meter-meta-grid">
+            <div class="meta-item">
+              <span class="meta-label">告警阈值</span>
+              <strong class="meta-val tabular" id="meta-threshold">--</strong>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">最近查询</span>
+              <strong class="meta-val tabular" id="meta-updated">--</strong>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">下次定时</span>
+              <strong class="meta-val tabular" id="meta-next-run">未开启</strong>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">邮件通道</span>
+              <strong class="meta-val" id="meta-email-state">未开启</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="trend-panel">
+          <div class="panel-head">
+            <div>
+              <h2>电量变化趋势</h2>
+              <p class="panel-desc" id="trend-subtitle">从本地查询记录自动绘制</p>
+            </div>
+            <div class="segmented-mini" role="group" aria-label="趋势数据范围">
+              <button type="button" class="seg-btn is-active" id="btn-scope-current">当前宿舍</button>
+              <button type="button" class="seg-btn" id="btn-scope-all">全部记录</button>
+            </div>
+          </div>
+
+          <div class="chart-stage" id="chart-stage">
+            <svg id="trend-svg" class="trend-svg" viewBox="0 0 620 230" preserveAspectRatio="none"></svg>
+            <div class="chart-tooltip" id="chart-tooltip" hidden></div>
+            <div class="chart-empty" id="chart-empty" hidden>
+              暂无该宿舍的历史查询记录，点击“立即查询电费”生成首条数据。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="history-section">
+        <div class="panel-head">
+          <h2>最近查询记录</h2>
+          <span class="record-count tabular" id="history-count">0 条记录</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>查询时间</th>
+                <th>宿舍位置</th>
+                <th class="num-col">剩余电量</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody">
+              <tr><td colspan="4" class="empty-cell">暂无查询记录</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <!-- Tab 2: Dorm & Schedule -->
+    <section class="tab-panel" id="panel-dorm" role="tabpanel" hidden>
+      <form id="form-dorm" class="settings-grid" novalidate>
+        <div class="form-column">
+          <div class="panel-head">
+            <div>
+              <h2>宿舍与一卡通账号</h2>
+              <p class="panel-desc">支持手动填写关键字，或在线拉取学校一卡通房间列表一键填入</p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="btn-load-cascade">在线读取宿舍列表</button>
+          </div>
+
+          <div class="cascade-box" id="cascade-box" hidden>
+            <div class="cascade-head">
+              <strong>在线房间选择器</strong>
+              <span class="cascade-hint" id="cascade-status">请依次选择校区到房间</span>
+            </div>
+            <div class="cascade-grid">
+              <label class="field">
+                <span>校区</span>
+                <select id="sel-area"><option value="">请选择</option></select>
+              </label>
+              <label class="field">
+                <span>园区 / 幢</span>
+                <select id="sel-district" disabled><option value="">先选校区</option></select>
+              </label>
+              <label class="field">
+                <span>楼栋</span>
+                <select id="sel-building" disabled><option value="">先选园区</option></select>
+              </label>
+              <label class="field">
+                <span>楼层</span>
+                <select id="sel-floor" disabled><option value="">先选楼栋</option></select>
+              </label>
+              <label class="field">
+                <span>房间</span>
+                <select id="sel-room" disabled><option value="">先选楼层</option></select>
+              </label>
+            </div>
+          </div>
+
+          <div class="field-row two-col">
+            <label class="field">
+              <span>一卡通学号</span>
+              <input type="text" id="in-username" autocomplete="username" placeholder="输入学号" required>
+            </label>
+            <label class="field">
+              <span>一卡通密码</span>
+              <div class="password-wrap">
+                <input type="password" id="in-password" autocomplete="current-password" placeholder="留空则保持原密码">
+                <button type="button" class="icon-toggle" data-toggle-pw="in-password" aria-label="显示或隐藏密码">显示</button>
+              </div>
+            </label>
+          </div>
+
+          <div class="field-row three-col">
+            <label class="field">
+              <span>校区关键字</span>
+              <input type="text" id="in-campus" placeholder="例如：呈贡" required>
+            </label>
+            <label class="field">
+              <span>园区关键字</span>
+              <input type="text" id="in-district" placeholder="例如：梓苑1" required>
+            </label>
+            <label class="field">
+              <span>楼栋关键字</span>
+              <input type="text" id="in-building" placeholder="例如：梓1A" required>
+            </label>
+          </div>
+
+          <div class="field-row three-col">
+            <label class="field">
+              <span>楼层</span>
+              <input type="text" id="in-floor" placeholder="例如：1楼" required>
+            </label>
+            <label class="field">
+              <span>房间号</span>
+              <input type="text" id="in-room" placeholder="例如：A101" required>
+            </label>
+            <label class="field">
+              <span>电控系统 ID</span>
+              <input type="text" id="in-elcsys" placeholder="默认 6" value="6">
+            </label>
+          </div>
+
+          <div class="field-row two-col">
+            <label class="field">
+              <span>展示楼幢名称</span>
+              <input type="text" id="in-display-building" placeholder="例如：梓苑一栋">
+            </label>
+            <label class="field">
+              <span>展示分栋名称</span>
+              <input type="text" id="in-display-sub" placeholder="例如：梓1A栋">
+            </label>
+          </div>
+        </div>
+
+        <div class="form-column">
+          <div class="panel-head">
+            <div>
+              <h2>定时查询与告警</h2>
+              <p class="panel-desc">到点自动登录查询，低于阈值时触发桌面与邮件提醒</p>
+            </div>
+          </div>
+
+          <div class="daemon-box" id="daemon-status-box">
+            <div>
+              <strong id="daemon-status-title">后台静默监测状态检查中...</strong>
+              <span id="daemon-status-desc">独立无窗口进程，关闭网页后依然按时查询</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-daemon">启动后台</button>
+          </div>
+
+          <label class="switch-row">
+            <div>
+              <strong>启用每日自动查询</strong>
+              <span>按下方设定的时间点自动查询电费</span>
+            </div>
+            <input type="checkbox" id="in-auto-enabled" class="toggle-input">
+          </label>
+
+          <div class="field">
+            <span>每日查询时间点（24 小时制）</span>
+            <div class="time-tags" id="time-tags"></div>
+            <div class="time-adder">
+              <input type="time" id="in-new-time" value="08:00">
+              <button type="button" class="btn btn-secondary" id="btn-add-time">添加时间点</button>
+            </div>
+          </div>
+
+          <label class="field">
+            <span>低电量告警阈值（度）</span>
+            <input type="number" id="in-threshold" min="0" step="0.5" placeholder="例如 20">
+            <small class="field-hint">剩余电量低于该数值时触发系统通知与邮件提醒</small>
+          </label>
+
+          <div class="daemon-box" id="autostart-status-box">
+            <div>
+              <strong id="autostart-status-title">查询服务开机自启：未开启</strong>
+              <span id="autostart-status-desc">开启后电脑开机自动在后台静默运行电费查询服务，无需打开网页</span>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-autostart">设置开机自启</button>
+          </div>
+
+          <div class="dirty-hint" id="dorm-dirty-hint" hidden>
+            当前有未保存的修改，请点击下方「保存宿舍与定时配置」使其立即生效。
+          </div>
+
+          <div class="form-footer">
+            <button type="submit" class="btn btn-primary" id="btn-save-dorm">保存宿舍与定时配置</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Tab 3: Email Notifications -->
+    <section class="tab-panel" id="panel-email" role="tabpanel" hidden>
+      <form id="form-email" class="email-layout" novalidate>
+        <div class="form-column">
+          <div class="panel-head">
+            <div>
+              <h2>SMTP 邮件提醒配置</h2>
+              <p class="panel-desc">支持 QQ 邮箱、网易 163/126、Gmail、Outlook 及任意自定义 SMTP 服务</p>
+            </div>
+          </div>
+
+          <div class="preset-bar" id="smtp-preset-bar" aria-label="常用邮箱快捷预设"></div>
+
+          <label class="switch-row">
+            <div>
+              <strong>启用邮件提醒</strong>
+              <span>电量低于告警阈值时自动发送邮件到收件人列表</span>
+            </div>
+            <input type="checkbox" id="in-email-enabled" class="toggle-input">
+          </label>
+
+          <div class="field-row three-col">
+            <label class="field span-2">
+              <span>SMTP 服务器地址</span>
+              <input type="text" id="in-smtp-host" placeholder="例如：smtp.qq.com">
+            </label>
+            <label class="field">
+              <span>端口</span>
+              <input type="number" id="in-smtp-port" min="1" max="65535" placeholder="465">
+            </label>
+          </div>
+
+          <label class="switch-row">
+            <div>
+              <strong>使用 SSL 加密连接</strong>
+              <span>端口 465 通常开启 SSL；端口 587（如 Outlook）请关闭此项以使用 STARTTLS</span>
+            </div>
+            <input type="checkbox" id="in-smtp-ssl" class="toggle-input" checked>
+          </label>
+
+          <div class="field-row two-col">
+            <label class="field">
+              <span>发件人邮箱</span>
+              <input type="email" id="in-email-sender" placeholder="name@qq.com">
+            </label>
+            <label class="field">
+              <span>邮箱授权码 / SMTP 密码</span>
+              <div class="password-wrap">
+                <input type="password" id="in-email-auth" placeholder="填写授权码，留空保持原值">
+                <button type="button" class="icon-toggle" data-toggle-pw="in-email-auth" aria-label="显示或隐藏授权码">显示</button>
+              </div>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>收件人邮箱（可填多个，用逗号或换行分隔，可一并提醒舍友）</span>
+            <textarea id="in-email-recipients" rows="3" placeholder="example1@qq.com&#10;roommate@163.com"></textarea>
+          </label>
+        </div>
+
+        <div class="form-column">
+          <div class="panel-head">
+            <div>
+              <h2>发送策略与连通测试</h2>
+              <p class="panel-desc">控制发送频率，并在保存前直接测试邮箱授权码是否可用</p>
+            </div>
+          </div>
+
+          <label class="field">
+            <span>低电量邮件防重复冷却时间（分钟）</span>
+            <input type="number" id="in-email-cooldown" min="0" step="10" value="360">
+            <small class="field-hint">同一宿舍在冷却时间内不会重复发告警邮件；填 0 表示每次低于阈值都发</small>
+          </label>
+
+          <label class="switch-row">
+            <div>
+              <strong>每次查询都发送电量简报</strong>
+              <span>开启后即使电量充足，每次查询完成后也会发送一封常规电量报告</span>
+            </div>
+            <input type="checkbox" id="in-email-every" class="toggle-input">
+          </label>
+
+          <div class="guide-box" id="smtp-guide-box">
+            <strong>如何获取邮箱授权码</strong>
+            <p id="smtp-guide-text">
+              QQ 邮箱：登录网页版 QQ 邮箱，进入「设置 - 账户」，向下找到「POP3/IMAP/SMTP 服务」并开启，按提示生成 16 位授权码填入上方即可（不要填 QQ 登录密码）。
+            </p>
+          </div>
+
+          <div class="test-feedback" id="email-test-feedback" hidden></div>
+
+          <div class="form-footer split-actions">
+            <button type="button" class="btn btn-secondary" id="btn-test-email">发送测试邮件</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-email">保存邮件配置</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Tab 4: Logs -->
+    <section class="tab-panel" id="panel-logs" role="tabpanel" hidden>
+      <div class="logs-panel">
+        <div class="panel-head">
+          <div>
+            <h2>运行日志</h2>
+            <p class="panel-desc">实时读取本地 query.log 最新记录</p>
+          </div>
+          <div class="log-controls">
+            <div class="segmented-mini" role="group" aria-label="日志过滤">
+              <button type="button" class="seg-btn is-active" data-log-filter="important">关键记录</button>
+              <button type="button" class="seg-btn" data-log-filter="warn">仅告警与错误</button>
+              <button type="button" class="seg-btn" data-log-filter="all">全部（含调试）</button>
+            </div>
+            <button type="button" class="btn btn-secondary" id="btn-refresh-logs">刷新日志</button>
+          </div>
+        </div>
+        <div class="log-list" id="log-list"></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

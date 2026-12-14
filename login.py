@@ -66,7 +66,10 @@ def _looks_logged_in(resp: requests.Response) -> bool:
     final_url = resp.url or ""
     page = resp.text or ""
 
-    if "/epay/person/index" in final_url and "login" in page.lower() and "j_username" in page:
+    if "j_username" in page or "imageCodeName" in page:
+        return False
+
+    if "/epay/person/index" in final_url and "login" in page.lower():
         return False
 
     success_keywords = ["退出", "个人信息", "一卡通服务平台", "electric", "load4electricbill"]
