@@ -95,12 +95,75 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
+.title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .app-title {
   margin: 0;
   font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.25;
+}
+
+.version-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.version-badge:hover {
+  border-color: var(--accent-volt);
+  color: var(--accent-volt);
+  background: var(--accent-volt-soft);
+}
+
+.version-badge:focus-visible {
+  outline: 2px solid var(--accent-volt);
+  outline-offset: 2px;
+}
+
+.version-current {
+  color: var(--ink-primary);
+}
+
+.version-sep {
+  color: var(--border-strong);
+  font-weight: 400;
+}
+
+.version-badge.is-latest .version-latest {
+  color: var(--accent-volt);
+}
+
+.version-badge.has-update {
+  border-color: #f7c7b2;
+  background: var(--accent-warn-soft);
+  color: var(--accent-warn);
+}
+
+.version-badge.has-update .version-current,
+.version-badge.has-update .version-latest {
+  color: var(--accent-warn);
+}
+
+.version-badge.has-update:hover {
+  border-color: var(--accent-warn);
+  background: #ffe4d6;
 }
 
 .app-subtitle {
@@ -733,9 +796,66 @@ textarea:focus-visible {
 }
 
 .switch-row strong {
-  display: block;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 14px;
   color: var(--ink-primary);
+}
+
+.instant-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-volt-soft);
+  color: var(--accent-volt);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* Full-width bottom action bar for two-column forms */
+.form-action-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 15px 22px;
+  border-radius: var(--radius-panel);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.form-action-bar.is-dirty {
+  background: var(--accent-warn-soft);
+  border-color: #f7c7b2;
+}
+
+.action-bar-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  flex: 1 1 320px;
+}
+
+.form-action-bar.is-dirty .action-bar-status {
+  color: var(--accent-warn);
+  font-weight: 600;
+}
+
+.action-bar-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .switch-row span {

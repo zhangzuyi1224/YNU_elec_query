@@ -27,9 +27,15 @@ if __name__ == "__main__":
         print(f"依赖自动安装失败: {_dep_exc}", file=sys.stderr)
         raise SystemExit(7)
 
+import requests
+
 from config import (
     APP_CONFIG_FILE,
+    APP_VERSION,
     BASE_DIR,
+    GITHUB_RELEASES_URL,
+    GITHUB_REPO,
+    GITHUB_REPO_URL,
     LOG_FILE,
     SMTP_PRESETS,
     UI_DEFAULT_PORT,
@@ -66,6 +72,17 @@ from settings import load_app_config, save_app_config, save_auto_query_config, s
 WEB_DIR = BASE_DIR / "web"
 _LOG_LINE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}),\d+\s+\[(\w+)\]\s+(.*)$")
 _QUERY_RESULT_PREFIX = "QUERY_RESULT "
+_SEMVER_RE = re.compile(r"^[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
+_VERSION_CACHE_TTL_SEC = 1800
+
+
+def parse_semver(version_text: str | None) -> tuple[int, int, int] | None:
+    if not version_text:
+        return None
+    m = _SEMVER_RE.match(str(version_text).strip())
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2) or 0), int(m.group(3) or 0))
 
 
 def parse_query_history(log_path: Path = LOG_FILE, limit: int = 80) -> list[dict[str, Any]]:
@@ -172,6 +189,10 @@ class AppStateManager:
         self._cached_session = None
         self._cached_session_ts: float = 0.0
         self._cached_session_key: tuple[str, str] = ("", "")
+
+        self._version_lock = threading.Lock()
+        self._version_cache: dict[str, Any] | None = None
+        self._version_cache_ts: float = 0.0
 
         self._stop_event = threading.Event()
         self._wakeup_event = threading.Event()
@@ -370,6 +391,11 @@ class AppStateManager:
             "daemon": {
                 "running": daemon_running,
                 "pid": daemon_pid,
+            },
+            "version": {
+                "currentVersion": APP_VERSION,
+                "repoUrl": GITHUB_REPO_URL,
+                "releasesUrl": GITHUB_RELEASES_URL,
             },
             "smtpPresets": SMTP_PRESETS,
             "latest": latest,
@@ -627,6 +653,84 @@ class AppStateManager:
         send_test_email(email_cfg, room_label=room_label)
         return f"测试邮件已发送至 {', '.join(email_cfg.recipients or [])}"
 
+    def get_version_info(self, *, force_refresh: bool = False) -> dict[str, Any]:
+        with self._version_lock:
+            now = time.time()
+            if (
+                not force_refresh
+                and self._version_cache is not None
+                and (now - self._version_cache_ts) < _VERSION_CACHE_TTL_SEC
+            ):
+                return dict(self._version_cache)
+
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"YNU-Elec-Query/{APP_VERSION}",
+        }
+        latest_tag: str | None = None
+        update_url = GITHUB_RELEASES_URL
+        status = "unavailable"
+
+        try:
+            rel_resp = requests.get(
+                f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+                headers=headers,
+                timeout=6,
+            )
+            if rel_resp.status_code == 200:
+                rel_data = rel_resp.json()
+                tag_name = str(rel_data.get("tag_name") or "").strip()
+                if tag_name:
+                    latest_tag = tag_name
+                    update_url = str(rel_data.get("html_url") or f"{GITHUB_RELEASES_URL}/tag/{tag_name}")
+                    status = "ok"
+            elif rel_resp.status_code == 404:
+                # 尚未发布正式 Release 时，回退读取仓库最新 Tag
+                tag_resp = requests.get(
+                    f"https://api.github.com/repos/{GITHUB_REPO}/tags",
+                    params={"per_page": 10},
+                    headers=headers,
+                    timeout=6,
+                )
+                if tag_resp.status_code == 200:
+                    tags = tag_resp.json()
+                    if isinstance(tags, list) and tags:
+                        best_tag = None
+                        best_ver: tuple[int, int, int] | None = None
+                        for item in tags:
+                            name = str(item.get("name") or "").strip()
+                            ver = parse_semver(name)
+                            if ver is not None and (best_ver is None or ver > best_ver):
+                                best_ver = ver
+                                best_tag = name
+                        latest_tag = best_tag or str(tags[0].get("name") or "").strip() or None
+                        if latest_tag:
+                            update_url = f"{GITHUB_RELEASES_URL}/tag/{latest_tag}"
+                            status = "ok"
+        except Exception as exc:
+            logging.debug("检查 GitHub 最新版本失败: %s", exc)
+
+        cur_ver = parse_semver(APP_VERSION)
+        lat_ver = parse_semver(latest_tag)
+        if cur_ver is not None and lat_ver is not None:
+            has_update = lat_ver > cur_ver
+        else:
+            has_update = bool(latest_tag and latest_tag.lower() != APP_VERSION.lower())
+
+        info: dict[str, Any] = {
+            "currentVersion": APP_VERSION,
+            "latestVersion": latest_tag,
+            "hasUpdate": has_update,
+            "status": status,
+            "repoUrl": GITHUB_REPO_URL,
+            "updateUrl": update_url if has_update else GITHUB_RELEASES_URL,
+        }
+
+        with self._version_lock:
+            self._version_cache = info
+            self._version_cache_ts = time.time()
+        return dict(info)
+
     def fetch_dorm_options(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
         old_cfg, _, _ = self._safe_load_config()
         username = str(payload.get("username", "")).strip() or old_cfg.credentials.username
@@ -741,6 +845,11 @@ def _make_handler(manager: AppStateManager):
 
             if path == "/api/state":
                 self._send_json({"ok": True, **manager.get_dashboard_state()})
+                return
+            if path == "/api/version":
+                qs = parse_qs(parsed.query)
+                force = qs.get("force", ["0"])[0] in {"1", "true", "yes"}
+                self._send_json({"ok": True, **manager.get_version_info(force_refresh=force)})
                 return
             if path == "/api/logs":
                 qs = parse_qs(parsed.query)

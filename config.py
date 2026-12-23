@@ -25,6 +25,11 @@ FIELD_ELCSYS_ID = "elcsysid"
 
 BASE_DIR = Path(__file__).resolve().parent
 
+APP_VERSION = "v2.2.0"
+GITHUB_REPO = "zhangzuyi1224/YNU_elec_query"
+GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
+GITHUB_RELEASES_URL = f"{GITHUB_REPO_URL}/releases"
+
 APP_CONFIG_FILE = BASE_DIR / "query_config.json"
 LOG_FILE = BASE_DIR / "query.log"
 ALERT_STATE_FILE = BASE_DIR / ".alert_state.json"

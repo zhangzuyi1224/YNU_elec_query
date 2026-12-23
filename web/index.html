@@ -16,7 +16,14 @@
           </svg>
         </div>
         <div>
-          <h1 class="app-title">云南大学电费监测</h1>
+          <div class="title-row">
+            <h1 class="app-title">云南大学电费监测</h1>
+            <a class="version-badge" id="header-version-link" href="https://github.com/zhangzuyi1224/YNU_elec_query/releases" target="_blank" rel="noopener noreferrer" title="点击进入 GitHub 仓库查看与更新版本">
+              <span class="version-current tabular" id="header-version-current">v2.2.0</span>
+              <span class="version-sep" aria-hidden="true">/</span>
+              <span class="version-latest tabular" id="header-version-latest">检查更新中</span>
+            </a>
+          </div>
           <p class="app-subtitle" id="header-room-path">正在读取配置...</p>
         </div>
       </div>
@@ -265,8 +272,8 @@
 
           <label class="switch-row">
             <div>
-              <strong>启用每日自动查询</strong>
-              <span>按下方设定的时间点自动查询电费</span>
+              <strong>启用每日自动查询 <em class="instant-badge">即时生效</em></strong>
+              <span>按下方设定的时间点自动查询电费，拨动开关立即保存</span>
             </div>
             <input type="checkbox" id="in-auto-enabled" class="toggle-input">
           </label>
@@ -293,13 +300,15 @@
             </div>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-autostart">设置开机自启</button>
           </div>
+        </div>
 
-          <div class="dirty-hint" id="dorm-dirty-hint" hidden>
-            当前有未保存的修改，请点击下方「保存宿舍与定时配置」使其立即生效。
+        <div class="form-action-bar" id="dorm-action-bar">
+          <div class="action-bar-status">
+            <span class="status-dot is-active" id="dorm-status-dot"></span>
+            <span id="dorm-dirty-hint">带「即时生效」的开关与启停按钮自动保存；修改账号、宿舍、时间点或阈值后，请点右侧按钮保存。</span>
           </div>
-
-          <div class="form-footer">
-            <button type="submit" class="btn btn-primary" id="btn-save-dorm">保存宿舍与定时配置</button>
+          <div class="action-bar-buttons">
+            <button type="submit" class="btn btn-primary" id="btn-save-dorm">保存参数修改</button>
           </div>
         </div>
       </form>
@@ -320,8 +329,8 @@
 
           <label class="switch-row">
             <div>
-              <strong>启用邮件提醒</strong>
-              <span>电量低于告警阈值时自动发送邮件到收件人列表</span>
+              <strong>启用邮件提醒 <em class="instant-badge">即时生效</em></strong>
+              <span>电量低于阈值时自动发邮件给收件人，拨动开关立即保存，无需再点保存</span>
             </div>
             <input type="checkbox" id="in-email-enabled" class="toggle-input">
           </label>
@@ -340,7 +349,7 @@
           <label class="switch-row">
             <div>
               <strong>使用 SSL 加密连接</strong>
-              <span>端口 465 通常开启 SSL；端口 587（如 Outlook）请关闭此项以使用 STARTTLS</span>
+              <span>端口 465 通常开启 SSL；端口 587（如 Outlook）请关闭以使用 STARTTLS（修改后需点底部保存）</span>
             </div>
             <input type="checkbox" id="in-smtp-ssl" class="toggle-input" checked>
           </label>
@@ -368,8 +377,8 @@
         <div class="form-column">
           <div class="panel-head">
             <div>
-              <h2>发送策略与连通测试</h2>
-              <p class="panel-desc">控制发送频率，并在保存前直接测试邮箱授权码是否可用</p>
+              <h2>发送策略与授权码指引</h2>
+              <p class="panel-desc">控制发送频率，并在底部测试当前参数是否能正常发信</p>
             </div>
           </div>
 
@@ -381,8 +390,8 @@
 
           <label class="switch-row">
             <div>
-              <strong>每次查询都发送电量简报</strong>
-              <span>开启后即使电量充足，每次查询完成后也会发送一封常规电量报告</span>
+              <strong>每次查询都发送电量简报 <em class="instant-badge">即时生效</em></strong>
+              <span>开启后即使电量充足也会发送例行报告，拨动开关立即保存，无需再点保存</span>
             </div>
             <input type="checkbox" id="in-email-every" class="toggle-input">
           </label>
@@ -395,14 +404,16 @@
           </div>
 
           <div class="test-feedback" id="email-test-feedback" hidden></div>
+        </div>
 
-          <div class="dirty-hint" id="email-dirty-hint" hidden>
-            邮件参数有未保存的修改，请点击下方「保存邮件配置」生效。
+        <div class="form-action-bar" id="email-action-bar">
+          <div class="action-bar-status">
+            <span class="status-dot is-active" id="email-status-dot"></span>
+            <span id="email-dirty-hint">带「即时生效」的开关拨动后自动保存；修改上方输入框、邮箱预设或 SSL 设置后，请点右侧按钮保存。</span>
           </div>
-
-          <div class="form-footer split-actions">
-            <button type="button" class="btn btn-secondary" id="btn-test-email">发送测试邮件</button>
-            <button type="submit" class="btn btn-primary" id="btn-save-email">保存邮件配置</button>
+          <div class="action-bar-buttons">
+            <button type="button" class="btn btn-secondary" id="btn-test-email" title="使用当前页面填写的邮箱参数发送一封测试邮件">发送测试邮件</button>
+            <button type="submit" class="btn btn-primary" id="btn-save-email">保存参数修改</button>
           </div>
         </div>
       </form>

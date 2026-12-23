@@ -21,16 +21,29 @@
     timeInputTouched: false,
   };
 
+  const DORM_CLEAN_HINT = "带「即时生效」的开关与启停按钮自动保存；修改账号、宿舍、时间点或阈值后，请点右侧按钮保存。";
+  const DORM_DIRTY_HINT = "你修改了账号、宿舍、时间点或阈值，尚未保存，请点击右侧「保存参数修改」。";
+  const EMAIL_CLEAN_HINT = "带「即时生效」的开关拨动后自动保存；修改上方输入框、邮箱预设或 SSL 设置后，请点右侧按钮保存。";
+  const EMAIL_DIRTY_HINT = "你修改了邮箱输入框、预设或 SSL 连接参数，尚未保存，请点击右侧「保存参数修改」。";
+
   function setDormDirty(dirty) {
     state.dormDirty = dirty;
+    const bar = $("#dorm-action-bar");
+    const dot = $("#dorm-status-dot");
     const hint = $("#dorm-dirty-hint");
-    if (hint) hint.hidden = !dirty;
+    if (bar) bar.classList.toggle("is-dirty", dirty);
+    if (dot) dot.className = dirty ? "status-dot is-warn" : "status-dot is-active";
+    if (hint) hint.textContent = dirty ? DORM_DIRTY_HINT : DORM_CLEAN_HINT;
   }
 
   function setEmailDirty(dirty) {
     state.emailDirty = dirty;
+    const bar = $("#email-action-bar");
+    const dot = $("#email-status-dot");
     const hint = $("#email-dirty-hint");
-    if (hint) hint.hidden = !dirty;
+    if (bar) bar.classList.toggle("is-dirty", dirty);
+    if (dot) dot.className = dirty ? "status-dot is-warn" : "status-dot is-active";
+    if (hint) hint.textContent = dirty ? EMAIL_DIRTY_HINT : EMAIL_CLEAN_HINT;
   }
 
   const $ = (sel) => document.querySelector(sel);
@@ -416,7 +429,7 @@
       renderTimeTags();
       setDormDirty(true);
       state.timeInputTouched = false;
-      showToast(`已添加时间点 ${raw}，请点击下方「保存宿舍与定时配置」生效`, "info");
+      showToast(`已添加时间点 ${raw}，请点击底部「保存参数修改」生效`, "info");
     } else {
       state.timeInputTouched = false;
       showToast(`时间点 ${raw} 已在列表中`, "info");
@@ -528,6 +541,11 @@
       .filter(Boolean)
       .join(" ");
     $("#header-room-path").textContent = roomPath || "尚未配置宿舍";
+
+    if (data.version && data.version.currentVersion) {
+      const curEl = $("#header-version-current");
+      if (curEl) curEl.textContent = data.version.currentVersion;
+    }
 
     // Banner for missing/broken config
     const banner = $("#config-banner");
@@ -1073,8 +1091,42 @@
 
   $("#btn-refresh-logs").addEventListener("click", loadLogs);
 
+  async function checkLatestVersion() {
+    const linkEl = $("#header-version-link");
+    const curEl = $("#header-version-current");
+    const latEl = $("#header-version-latest");
+    if (!linkEl || !curEl || !latEl) return;
+
+    try {
+      const info = await apiRequest("/api/version");
+      if (info.currentVersion) {
+        curEl.textContent = info.currentVersion;
+      }
+      linkEl.href = info.updateUrl || info.repoUrl || linkEl.href;
+      linkEl.classList.remove("is-latest", "has-update");
+
+      if (info.status === "ok" && info.latestVersion) {
+        if (info.hasUpdate) {
+          linkEl.classList.add("has-update");
+          latEl.textContent = `最新 ${info.latestVersion} 点击更新`;
+          linkEl.title = `发现 GitHub 新版本 ${info.latestVersion}（当前 ${info.currentVersion}），点击前往仓库更新`;
+        } else {
+          linkEl.classList.add("is-latest");
+          latEl.textContent = `GitHub 最新 ${info.latestVersion}`;
+          linkEl.title = `当前已是 GitHub 最新版本 ${info.latestVersion}，点击访问仓库`;
+        }
+      } else {
+        latEl.textContent = "前往仓库检查更新";
+        linkEl.title = "暂无法连接 GitHub 获取最新版本号，点击直接访问仓库查看";
+      }
+    } catch (_err) {
+      latEl.textContent = "前往仓库检查更新";
+    }
+  }
+
   // ---- Init ----
   initGaugeStaticGeometry();
   refreshState({ syncForms: true });
+  checkLatestVersion();
   setInterval(() => refreshState({ syncForms: false }), 30000);
 })();
